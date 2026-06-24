@@ -1,0 +1,14 @@
+# parse_axure_rp 脚本的中文输出标签（UTF-8 编码）
+# 脚本源码必须保持纯 ASCII（PowerShell 5.x 按 GBK 读 .ps1 会乱码），
+# 所以中文标签放在这个独立文件里，脚本运行时按 UTF-8 读取，规避编码问题。
+#
+# 格式：键=值，每行一个。脚本按键查值。值里的 {size}{version} 等占位符运行时替换。
+title=# Axure .rp 原型解析结果
+source=- 源文件: {source}
+size=- 文件大小: {size} 字节
+version=- Axure 版本: {version}
+gzipblocks=- GZIP 压缩块数: {count}
+strings=- 提取字符串: 共 {total} 条（中文 {cjk} 条，英文/结构 {eng} 条）
+cjk_section=## 中文内容（页面 / 字段 / 批注 / 示例文案）
+eng_section=## 英文 / 结构性内容（字段名、样式属性、Axure 内部 key）
+written=已写入: {file}

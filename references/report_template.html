@@ -1,0 +1,927 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>原型评审报告</title>
+<!--
+  prototype-review skill 标准报告模板 v0.7.0
+  ============================================
+  使用方式（给 skill 用）：
+  1. 评审完成后，把评审项整理成数组，填入下方 DATA 占位区
+  2. 每项格式：
+     { id:"A1", cat:"分类名", level:"P0", title:"标题",
+       status:"现状描述", problem:"问题", suggestion:"建议" }
+  3. 同时填写 META 占位区（标题/类型/日期/源文件/overview）
+  4. level 仅支持 "P0" | "P1" | "P2"
+  5. 不要改 META/DATA 之外的任何代码，模板会自动渲染侧栏统计、筛选、卡片、进度
+
+  特性：白底克制 header、左侧统计+筛选边栏、卡片流、
+        localStorage 持久化勾选、整卡可点勾选、搜索、
+        导出 Markdown、打印友好、暗色模式、响应式
+-->
+<style>
+:root {
+  --bg: #f8fafc;
+  --bg-soft: #f1f5f9;
+  --card: #ffffff;
+  --border: #e2e8f0;
+  --border-soft: #eef2f7;
+  --text: #0f172a;
+  --text-soft: #475569;
+  --muted: #94a3b8;
+
+  --accent: #3b82f6;
+  --accent-hover: #2563eb;
+  --accent-soft: #eff6ff;
+
+  /* 优先级仅用于胶囊标签和侧栏小色点 */
+  --p0: #ef4444; --p0-bg: #fef2f2; --p0-text: #b91c1c;
+  --p1: #f59e0b; --p1-bg: #fffbeb; --p1-text: #b45309;
+  --p2: #3b82f6; --p2-bg: #eff6ff; --p2-text: #1d4ed8;
+
+  --done: #10b981;
+  --done-bg: #ecfdf5;
+  --done-border: #a7f3d0;
+
+  --shadow-sm: 0 1px 2px rgba(15,23,42,.04);
+  --shadow-md: 0 4px 12px rgba(15,23,42,.06), 0 1px 3px rgba(15,23,42,.04);
+  --shadow-hover: 0 12px 28px rgba(15,23,42,.10), 0 4px 10px rgba(15,23,42,.06);
+
+  --radius: 14px;
+  --radius-sm: 8px;
+  --radius-pill: 999px;
+  --transition: .22s cubic-bezier(.4,0,.2,1);
+  --transition-fast: .15s cubic-bezier(.4,0,.2,1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f172a; --bg-soft: #1e293b; --card: #1e293b;
+    --border: #334155; --border-soft: #283548;
+    --text: #f1f5f9; --text-soft: #cbd5e1; --muted: #64748b;
+    --accent: #60a5fa; --accent-hover: #3b82f6; --accent-soft: rgba(59,130,246,.15);
+    --p0: #f87171; --p0-bg: rgba(239,68,68,.15); --p0-text: #fca5a5;
+    --p1: #fbbf24; --p1-bg: rgba(245,158,11,.15); --p1-text: #fcd34d;
+    --p2: #60a5fa; --p2-bg: rgba(59,130,246,.15); --p2-text: #93c5fd;
+    --done: #34d399; --done-bg: rgba(16,185,129,.12); --done-border: rgba(52,211,153,.3);
+    --shadow-sm: 0 1px 2px rgba(0,0,0,.2);
+    --shadow-md: 0 4px 12px rgba(0,0,0,.3), 0 1px 3px rgba(0,0,0,.2);
+    --shadow-hover: 0 12px 28px rgba(0,0,0,.4), 0 4px 10px rgba(0,0,0,.3);
+  }
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.65;
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* ===== Header（白底克制）===== */
+header {
+  background: var(--card);
+  color: var(--text);
+  padding: 26px 32px 22px;
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  box-shadow: var(--shadow-sm);
+  border-bottom: 1px solid var(--border);
+}
+.header-inner { max-width: 1200px; margin: 0 auto; }
+header h1 {
+  margin: 0 0 8px;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -.01em;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--text);
+}
+header h1 .icon { font-size: 24px; }
+.meta {
+  font-size: 12.5px;
+  color: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+.meta .item::before { content: ""; margin-right: 6px; opacity: .6; }
+
+/* ===== Layout: 侧栏 + 主区 ===== */
+.layout {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 24px 32px 48px;
+  display: grid;
+  grid-template-columns: 240px 1fr;
+  gap: 28px;
+  align-items: start;
+}
+
+/* 侧栏 */
+.sidebar {
+  position: sticky;
+  top: 110px;
+  /* 限高 + 内部独立滚动：内容超高时侧栏自己滚，而不是被整页带走
+     （原 bug：sticky 无 max-height，内容超过视口就跟着主区滚，下方筛选项看不到）*/
+  max-height: calc(100vh - 130px);  /* 视口高减 sticky 顶部偏移(110px) + 底部呼吸 */
+  overflow-y: auto;
+  scrollbar-width: thin;            /* Firefox：细滚动条 */
+  scrollbar-color: var(--border) transparent;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 20px;
+  box-shadow: var(--shadow-sm);
+}
+/* WebKit 细滚动条，避免占侧栏过多宽度 */
+.sidebar::-webkit-scrollbar { width: 6px; }
+.sidebar::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+.sidebar::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+.sidebar::-webkit-scrollbar-track { background: transparent; }
+.sidebar h3 {
+  margin: 0 0 12px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: .08em;
+}
+.sidebar-group { margin-bottom: 20px; }
+.sidebar-group:last-child { margin-bottom: 0; }
+
+/* 概览统计 2x2 网格 */
+.overview-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1px;
+  background: var(--border-soft);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  margin-bottom: 4px;
+}
+.overview-stats .os-cell {
+  background: var(--bg-soft);
+  padding: 12px 14px;
+  transition: var(--transition);
+  cursor: pointer;
+}
+.overview-stats .os-cell:hover { background: var(--accent-soft); }
+.overview-stats .os-cell.active { background: var(--accent-soft); }
+.overview-stats .os-label {
+  font-size: 11px;
+  color: var(--muted);
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+.overview-stats .os-value {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--text);
+  letter-spacing: -.02em;
+}
+
+/* 侧栏进度条 */
+.sidebar-progress {
+  margin-top: 14px;
+  padding: 14px;
+  background: var(--bg-soft);
+  border-radius: var(--radius-sm);
+}
+.sidebar-progress .sp-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+.sidebar-progress .sp-label .pct {
+  color: var(--done);
+  font-size: 15px;
+  font-weight: 700;
+}
+.sidebar-progress .sp-bar {
+  height: 6px;
+  background: var(--border);
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+}
+.sidebar-progress .sp-bar > div {
+  height: 100%;
+  background: var(--done);
+  border-radius: var(--radius-pill);
+  transition: width .6s ease;
+}
+
+/* 筛选项 */
+.sb-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--text-soft);
+  transition: var(--transition);
+  font-weight: 500;
+  margin-bottom: 2px;
+  user-select: none;
+}
+.sb-item:hover { background: var(--bg-soft); color: var(--text); }
+.sb-item.active { background: var(--accent-soft); color: var(--accent-hover); font-weight: 600; }
+.sb-item .left { display: flex; align-items: center; gap: 8px; }
+.sb-item .dot {
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.sb-item .count {
+  font-size: 11px;
+  color: var(--muted);
+  background: var(--card);
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+  font-weight: 600;
+  border: 1px solid var(--border);
+}
+.sb-item.active .count { background: var(--card); color: var(--accent); border-color: var(--accent-soft); }
+
+/* 主区顶部操作条 */
+.main-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 18px;
+  flex-wrap: wrap;
+}
+.main-head .result-count {
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.main-head .result-count b { color: var(--text); font-weight: 700; }
+.search-box {
+  flex: 1;
+  min-width: 180px;
+  max-width: 280px;
+  position: relative;
+  margin-left: auto;
+}
+.search-box input {
+  width: 100%;
+  padding: 9px 12px 9px 34px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  color: var(--text);
+  font-size: 13px;
+  font-family: inherit;
+  transition: var(--transition);
+}
+.search-box input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.search-box .search-icon {
+  position: absolute; left: 11px; top: 50%;
+  transform: translateY(-50%); color: var(--muted); font-size: 13px;
+}
+.btn {
+  border: 1px solid var(--border);
+  background: var(--card);
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  font-size: 12.5px;
+  color: var(--text-soft);
+  transition: var(--transition);
+  font-family: inherit;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.btn:hover { border-color: var(--accent); color: var(--accent); transform: translateY(-1px); box-shadow: var(--shadow-sm); }
+.btn-export:hover { border-color: var(--done); color: var(--done); }
+.btn-reset:hover { border-color: var(--p0); color: var(--p0); }
+
+/* ===== Overview 块 ===== */
+.overview {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 20px 24px;
+  margin-bottom: 22px;
+  box-shadow: var(--shadow-sm);
+}
+.overview h2 {
+  margin: 0 0 14px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+  display: flex; align-items: center; gap: 10px;
+  letter-spacing: -.01em;
+}
+.overview h2::before {
+  content: ""; width: 4px; height: 16px;
+  background: var(--accent); border-radius: var(--radius-pill);
+}
+.overview-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px 24px;
+  font-size: 13px;
+}
+.overview-grid > div { display: flex; gap: 8px; }
+.overview-grid .k { color: var(--muted); font-weight: 600; white-space: nowrap; }
+.overview-grid .v { color: var(--text-soft); }
+
+/* ===== 分类 section ===== */
+section.cat-section { margin-bottom: 22px; }
+section.cat-section > .cat-head {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 6px; cursor: pointer; user-select: none;
+  border-radius: var(--radius-sm);
+  transition: var(--transition);
+}
+section.cat-section > .cat-head:hover { background: var(--bg-soft); }
+.cat-head .chevron {
+  width: 16px; height: 16px;
+  transition: transform .22s ease;
+  color: var(--muted); flex-shrink: 0;
+}
+section.cat-section.collapsed .cat-head .chevron { transform: rotate(-90deg); }
+.cat-head .cat-title { font-size: 15px; font-weight: 700; color: var(--text); letter-spacing: -.005em; }
+.cat-head .cat-count {
+  font-size: 11.5px; color: var(--text-soft);
+  background: var(--bg-soft);
+  padding: 3px 10px; border-radius: var(--radius-pill);
+  font-weight: 600; border: 1px solid var(--border-soft);
+}
+.cat-head .cat-count.all-done { background: var(--done-bg); color: var(--done); border-color: var(--done-border); }
+.cat-body { padding-top: 4px; }
+section.cat-section.collapsed .cat-body { display: none; }
+
+/* ===== 评审项卡片 ===== */
+.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 18px 20px;
+  margin-bottom: 12px;
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  transition: var(--transition);
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+}
+.card:hover {
+  border-color: var(--accent);
+  box-shadow: var(--shadow-hover);
+  transform: translateY(-2px);
+}
+.card.done { background: var(--done-bg); border-color: var(--done-border); }
+.card.done:hover { border-color: var(--done); }
+.card.done .title { text-decoration: line-through; color: var(--muted); }
+
+.check-wrap { flex-shrink: 0; padding-top: 1px; }
+.check {
+  width: 22px; height: 22px; margin: 0;
+  cursor: pointer; appearance: none; -webkit-appearance: none;
+  border: 2px solid var(--border); border-radius: 7px;
+  position: relative; background: var(--card); transition: var(--transition);
+}
+.check:hover { border-color: var(--accent); transform: scale(1.08); box-shadow: 0 0 0 4px var(--accent-soft); }
+.check:checked { background: var(--done); border-color: var(--done); }
+.check:checked::after {
+  content: ""; position: absolute; top: 48%; left: 50%;
+  width: 5px; height: 10px;
+  border: solid #fff; border-width: 0 2.5px 2.5px 0;
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
+.body { flex: 1; min-width: 0; }
+.head-row {
+  display: flex; align-items: center; gap: 8px;
+  flex-wrap: wrap; margin-bottom: 12px;
+}
+.tag {
+  font-size: 11px; font-weight: 700;
+  padding: 3px 10px; border-radius: var(--radius-pill);
+  letter-spacing: .2px; white-space: nowrap;
+}
+.tag-id { background: var(--accent-soft); color: var(--accent-hover); }
+.tag-p0 { background: var(--p0-bg); color: var(--p0-text); }
+.tag-p1 { background: var(--p1-bg); color: var(--p1-text); }
+.tag-p2 { background: var(--p2-bg); color: var(--p2-text); }
+.title { font-weight: 700; font-size: 14.5px; color: var(--text); letter-spacing: -.005em; }
+
+.detail-grid {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 7px 14px;
+  font-size: 13px;
+}
+.detail-grid .k { color: var(--muted); font-weight: 600; white-space: nowrap; padding-top: 1px; }
+.detail-grid .k::after { content: " ·"; opacity: .45; }
+.detail-grid .v { color: var(--text-soft); }
+.detail-grid .v .hl { color: var(--p0); font-weight: 600; }
+
+/* 做得好的卡片样式微调 */
+.card.good .head-row .title { color: var(--done); }
+
+.empty-state {
+  text-align: center; padding: 60px 20px; color: var(--muted);
+}
+.empty-state .emoji { font-size: 48px; margin-bottom: 12px; opacity: .5; }
+.empty-state .msg { font-size: 14px; }
+
+.hidden { display: none !important; }
+
+footer {
+  text-align: center; color: var(--muted); font-size: 12px;
+  padding: 28px 32px 44px; border-top: 1px solid var(--border-soft);
+  margin-top: 28px;
+}
+
+/* ===== 响应式 ===== */
+@media (max-width: 960px) {
+  .layout { grid-template-columns: 1fr; gap: 20px; }
+  /* 窄屏单列：侧栏变普通块，解除限高和内部滚动，自然展开 */
+  .sidebar { position: static; max-height: none; overflow-y: visible; }
+}
+@media (max-width: 720px) {
+  header { padding: 22px 18px 18px; }
+  .layout { padding: 20px 18px; }
+  .overview-grid { grid-template-columns: 1fr; }
+  .detail-grid { grid-template-columns: 1fr; gap: 2px; }
+  .detail-grid .k { margin-top: 7px; padding-top: 0; }
+  .detail-grid .k::after { display: none; }
+  .card { padding: 16px; }
+  .main-head .search-box { max-width: 100%; flex-basis: 100%; order: 99; margin-left: 0; }
+}
+
+/* ===== 打印 ===== */
+@media print {
+  .sidebar, .search-box, .btn { display: none !important; }
+  .layout { grid-template-columns: 1fr; }
+  header { position: static !important; box-shadow: none; }
+  .card { break-inside: avoid; box-shadow: none; transform: none; }
+  .check { appearance: auto; -webkit-appearance: auto; width: 16px; height: 16px; }
+  section.cat-section.collapsed .cat-body { display: block !important; }
+  section.cat-section .cat-head .chevron { display: none; }
+  body { background: #fff; font-size: 12px; }
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="header-inner">
+    <h1><span class="icon">📋</span><span id="reportTitle">原型评审报告</span></h1>
+    <div class="meta" id="meta"></div>
+  </div>
+</header>
+
+<div class="layout">
+  <!-- 侧栏（JS 动态填充统计与筛选项）-->
+  <aside class="sidebar" id="sidebar"></aside>
+
+  <!-- 主区 -->
+  <main id="main"></main>
+</div>
+
+<footer>勾选状态自动保存到本地浏览器，刷新不丢失　·　原型评审报告 · prototype-review v0.7.0</footer>
+
+<script>
+/* ============================================================
+   数据区 - skill 评审后填充这两块
+   ============================================================ */
+
+const META = {
+  title: "原型评审报告",
+  type: "",
+  date: "",
+  source: "",
+  overview: []
+};
+
+const DATA = [
+  { id:"示例", cat:"示例分类", level:"P0", title:"这是一个示例项，请替换为真实评审数据",
+    status:"现状描述", problem:"问题", suggestion:"建议" }
+];
+
+/* ============================================================
+   渲染逻辑（以下代码无需修改）
+   ============================================================ */
+
+const STORAGE_KEY = "proto_review_progress_" + (META.title || "default");
+let state = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+// 筛选状态：level/status/cat 均为单选互斥，all 表示不筛
+let filters = { level: "all", status: "all", cat: "all", search: "" };
+
+function save() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+
+function escapeHtml(s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
+    .replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+}
+
+const realData = () => DATA.filter(i => i.id !== "示例");
+
+function renderHeader() {
+  document.getElementById("reportTitle").textContent = META.title || "原型评审报告";
+  const metaEl = document.getElementById("meta");
+  const items = [];
+  if (META.type) items.push(`<span class="item">类型：${escapeHtml(META.type)}</span>`);
+  if (META.date) items.push(`<span class="item">评审日期：${escapeHtml(META.date)}</span>`);
+  if (META.source) items.push(`<span class="item">源文件：${escapeHtml(META.source)}</span>`);
+  metaEl.innerHTML = items.join("");
+}
+
+// 统计：按 level / status / cat 计数
+function computeStats() {
+  const data = realData();
+  const stats = { p0:0, p1:0, p2:0, total:data.length, done:0, todo:0, cats:{} };
+  data.forEach(i => {
+    if (i.level === "P0") stats.p0++;
+    else if (i.level === "P1") stats.p1++;
+    else if (i.level === "P2") stats.p2++;
+    if (state[i.id]) stats.done++; else stats.todo++;
+    stats.cats[i.cat] = (stats.cats[i.cat] || 0) + 1;
+  });
+  return stats;
+}
+
+// 渲染侧栏：统计网格 + 进度 + 三组筛选
+function renderSidebar() {
+  const s = computeStats();
+  const pct = s.total ? Math.round(s.done / s.total * 100) : 0;
+  const catOrder = [];
+  realData().forEach(i => { if (catOrder.indexOf(i.cat) < 0) catOrder.push(i.cat); });
+
+  // 统计网格（点击作为优先级筛选快捷入口）
+  const cells = [
+    { k:"level", v:"P0", label:"P0 致命", value:s.p0 },
+    { k:"level", v:"P1", label:"P1 重要", value:s.p1 },
+    { k:"level", v:"P2", label:"P2 一般", value:s.p2 },
+    { k:"level", v:"all", label:"总计", value:s.total }
+  ].map(c =>
+    `<div class="os-cell ${filters.level===c.v && c.k==='level' ? 'active':''}"
+          data-filter-key="level" data-filter-value="${c.v}">
+      <div class="os-label">${c.label}</div>
+      <div class="os-value">${c.value}</div>
+    </div>`
+  ).join("");
+
+  // 优先级筛选项
+  const levelItems = [
+    { v:"all", label:"全部", dot:`background:var(--accent)`, count:s.total },
+    { v:"P0", label:"P0 致命", dot:`background:var(--p0)`, count:s.p0 },
+    { v:"P1", label:"P1 重要", dot:`background:var(--p1)`, count:s.p1 },
+    { v:"P2", label:"P2 一般", dot:`background:var(--p2)`, count:s.p2 }
+  ].map(it =>
+    `<div class="sb-item ${filters.level===it.v?'active':''}" data-filter-key="level" data-filter-value="${it.v}">
+      <span class="left"><span class="dot" style="${it.dot}"></span>${it.label}</span>
+      <span class="count">${it.count}</span>
+    </div>`
+  ).join("");
+
+  // 状态筛选项
+  const statusItems = [
+    { v:"all", label:"全部", count:s.total },
+    { v:"todo", label:"待处理", count:s.todo },
+    { v:"done", label:"已处理", count:s.done }
+  ].map(it =>
+    `<div class="sb-item ${filters.status===it.v?'active':''}" data-filter-key="status" data-filter-value="${it.v}">
+      <span class="left">${it.label}</span>
+      <span class="count">${it.count}</span>
+    </div>`
+  ).join("");
+
+  // 分类筛选项
+  const catItems = [
+    `<div class="sb-item ${filters.cat==='all'?'active':''}" data-filter-key="cat" data-filter-value="all">
+      <span class="left">全部</span><span class="count">${s.total}</span>
+    </div>`
+  ].concat(catOrder.map(cat =>
+    `<div class="sb-item ${filters.cat===cat?'active':''}" data-filter-key="cat" data-filter-value="${escapeHtml(cat)}">
+      <span class="left">${escapeHtml(cat)}</span><span class="count">${s.cats[cat]}</span>
+    </div>`
+  )).join("");
+
+  document.getElementById("sidebar").innerHTML = `
+    <div class="sidebar-group">
+      <h3>概览</h3>
+      <div class="overview-stats">${cells}</div>
+      <div class="sidebar-progress">
+        <div class="sp-label"><span>处理进度</span><span class="pct">${pct}%</span></div>
+        <div class="sp-bar"><div style="width:${pct}%"></div></div>
+      </div>
+    </div>
+    <div class="sidebar-group">
+      <h3>按优先级</h3>
+      ${levelItems}
+    </div>
+    <div class="sidebar-group">
+      <h3>按状态</h3>
+      ${statusItems}
+    </div>
+    <div class="sidebar-group">
+      <h3>按分类</h3>
+      ${catItems}
+    </div>
+  `;
+}
+
+function renderOverview() {
+  if (!META.overview || META.overview.length === 0) return "";
+  const rows = META.overview.map(o =>
+    `<div><span class="k">${escapeHtml(o.k)}</span><span class="v">${escapeHtml(o.v)}</span></div>`
+  ).join("");
+  return `<div class="overview">
+    <h2>原型结构还原</h2>
+    <div class="overview-grid">${rows}</div>
+  </div>`;
+}
+
+function renderMain() {
+  const main = document.getElementById("main");
+
+  const catOrder = [];
+  const catMap = {};
+  realData().forEach(item => {
+    if (!(item.cat in catMap)) { catMap[item.cat] = []; catOrder.push(item.cat); }
+    catMap[item.cat].push(item);
+  });
+
+  let html = renderOverview();
+
+  // 操作条
+  html += `<div class="main-head">
+    <span class="result-count" id="resultCount"></span>
+    <div class="search-box">
+      <span class="search-icon">🔍</span>
+      <input type="text" id="search" placeholder="搜索 ID / 标题 / 内容…" value="${escapeHtml(filters.search)}">
+    </div>
+    <button class="btn btn-export" id="exportBtn">⬇ 导出已处理</button>
+    <button class="btn btn-reset" id="resetBtn">↺ 重置</button>
+  </div>`;
+
+  catOrder.forEach(cat => {
+    const items = catMap[cat];
+    const isGood = cat.indexOf("✅") >= 0;
+    const doneCount = items.filter(i => state[i.id]).length;
+    const allDone = doneCount === items.length;
+    html += `<section class="cat-section" data-cat="${escapeHtml(cat)}">
+      <div class="cat-head">
+        <svg class="chevron" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span class="cat-title">${escapeHtml(cat)}</span>
+        <span class="cat-count ${allDone ? 'all-done' : ''}">${doneCount}/${items.length}</span>
+      </div>
+      <div class="cat-body">`;
+
+    items.forEach(item => {
+      const done = !!state[item.id];
+      const levelClass = `tag-p${(item.level || "P2").slice(1)}`;
+      html += `<div class="card ${done ? 'done' : ''} ${isGood ? 'good' : ''}"
+                    data-level="${escapeHtml(item.level)}"
+                    data-cat="${escapeHtml(item.cat)}"
+                    data-id="${escapeHtml(item.id)}"
+                    data-done="${done ? 1 : 0}">
+        <div class="check-wrap">
+          <input type="checkbox" class="check" ${done ? 'checked' : ''}
+                 data-id="${escapeHtml(item.id)}" aria-label="${escapeHtml(item.id)} 已处理">
+        </div>
+        <div class="body">
+          <div class="head-row">
+            <span class="tag tag-id">${escapeHtml(item.id)}</span>
+            <span class="tag ${levelClass}">${escapeHtml(item.level)}</span>
+            <span class="title">${escapeHtml(item.title)}</span>
+          </div>
+          <div class="detail-grid">
+            <div class="k">现状</div><div class="v">${escapeHtml(item.status)}</div>
+            <div class="k">问题</div><div class="v">${escapeHtml(item.problem)}</div>
+            <div class="k">建议</div><div class="v">${escapeHtml(item.suggestion)}</div>
+          </div>
+        </div>
+      </div>`;
+    });
+    html += `</div></section>`;
+  });
+
+  if (realData().length === 0) {
+    html += `<div class="empty-state">
+      <div class="emoji">📭</div>
+      <div class="msg">暂无评审数据（这是模板的示例占位项）</div>
+    </div>`;
+  }
+
+  main.innerHTML = html;
+  bindEvents();
+  applyFilters();
+}
+
+// 更新单张卡片勾选状态（同步复选框、分类计数、侧栏统计、进度、筛选）
+function setCardDone(card, done) {
+  const id = card.dataset.id;
+  if (done) state[id] = true; else delete state[id];
+  save();
+  card.classList.toggle("done", done);
+  card.dataset.done = done ? "1" : "0";
+  const cb = card.querySelector(".check");
+  if (cb) cb.checked = done;
+  // 更新分类计数
+  const section = card.closest(".cat-section");
+  if (section) {
+    const cards = section.querySelectorAll(".card");
+    const doneN = section.querySelectorAll(".card.done").length;
+    const countEl = section.querySelector(".cat-count");
+    countEl.textContent = `${doneN}/${cards.length}`;
+    countEl.classList.toggle("all-done", doneN === cards.length);
+  }
+  // 刷新侧栏统计与进度（数字实时联动）
+  renderSidebar();
+  bindSidebarEvents();
+  applyFilters();
+}
+
+function bindEvents() {
+  // 整卡可点勾选（用户选中文字复制时不触发）
+  document.querySelectorAll(".card").forEach(card => {
+    card.addEventListener("click", () => {
+      const sel = window.getSelection && window.getSelection();
+      if (sel && sel.toString()) return;
+      setCardDone(card, !state[card.dataset.id]);
+    });
+  });
+
+  // 分类折叠
+  document.querySelectorAll(".cat-head").forEach(head => {
+    head.addEventListener("click", e => {
+      // 避免误触折叠（卡片点击已独立处理，这里只响应头部）
+      e.stopPropagation();
+      head.parentElement.classList.toggle("collapsed");
+    });
+  });
+
+  // 搜索
+  const searchInput = document.getElementById("search");
+  if (searchInput) {
+    searchInput.addEventListener("input", e => {
+      filters.search = e.target.value;
+      applyFilters();
+    });
+  }
+
+  // 导出
+  const exportBtn = document.getElementById("exportBtn");
+  if (exportBtn) exportBtn.addEventListener("click", exportDone);
+
+  // 重置
+  const resetBtn = document.getElementById("resetBtn");
+  if (resetBtn) resetBtn.addEventListener("click", () => {
+    if (confirm("确定清空所有勾选状态吗？此操作不可撤销。")) {
+      state = {};
+      save();
+      render();
+    }
+  });
+}
+
+// 侧栏筛选项点击 + 统计网格点击
+function bindSidebarEvents() {
+  document.querySelectorAll(".sb-item[data-filter-key]").forEach(item => {
+    item.addEventListener("click", () => {
+      const key = item.dataset.filterKey;
+      const val = item.dataset.filterValue;
+      filters[key] = val;
+      // 重新渲染侧栏以更新 active 态
+      renderSidebar();
+      bindSidebarEvents();
+      applyFilters();
+    });
+  });
+  document.querySelectorAll(".overview-stats .os-cell[data-filter-key]").forEach(cell => {
+    cell.addEventListener("click", () => {
+      filters.level = cell.dataset.filterValue;
+      renderSidebar();
+      bindSidebarEvents();
+      applyFilters();
+    });
+  });
+}
+
+function applyFilters() {
+  const q = filters.search.trim().toLowerCase();
+  let visibleTotal = 0;
+  document.querySelectorAll(".card").forEach(card => {
+    const level = card.dataset.level;
+    const cat = card.dataset.cat;
+    const done = card.dataset.done === "1";
+    const levelOk = filters.level === "all" || level === filters.level;
+    const catOk = filters.cat === "all" || cat === filters.cat;
+    const statusOk = filters.status === "all" ||
+                     (filters.status === "done" && done) ||
+                     (filters.status === "todo" && !done);
+    let searchOk = true;
+    if (q) {
+      const text = card.textContent.toLowerCase();
+      searchOk = text.indexOf(q) >= 0;
+    }
+    const show = levelOk && catOk && statusOk && searchOk;
+    card.classList.toggle("hidden", !show);
+    if (show) visibleTotal++;
+  });
+  // 隐藏空 section
+  document.querySelectorAll(".cat-section").forEach(s => {
+    const vis = s.querySelectorAll(".card:not(.hidden)").length;
+    s.classList.toggle("hidden", vis === 0);
+  });
+  // 更新结果计数
+  const rc = document.getElementById("resultCount");
+  if (rc) {
+    const total = realData().length;
+    if (visibleTotal === total) {
+      rc.innerHTML = `共 <b>${total}</b> 项`;
+    } else {
+      rc.innerHTML = `显示 <b>${visibleTotal}</b> / 共 <b>${total}</b> 项`;
+    }
+  }
+  // 空状态提示
+  let empty = document.getElementById("emptyFilter");
+  if (visibleTotal === 0) {
+    if (!empty) {
+      empty = document.createElement("div");
+      empty.id = "emptyFilter";
+      empty.className = "empty-state";
+      empty.innerHTML = '<div class="emoji">🔍</div><div class="msg">当前筛选下没有匹配项</div>';
+      document.getElementById("main").appendChild(empty);
+    }
+  } else if (empty) {
+    empty.remove();
+  }
+}
+
+function exportDone() {
+  const data = realData();
+  const done = data.filter(i => state[i.id]);
+  if (done.length === 0) {
+    alert("还没有勾选任何已处理项，无法导出。");
+    return;
+  }
+  const dt = new Date();
+  const ts = dt.toLocaleString("zh-CN", { hour12: false });
+  let md = `# ${META.title || "原型评审"} - 已处理项清单\n\n`;
+  md += `导出时间：${ts}　·　共 ${done.length} 项\n\n`;
+  if (META.source) md += `> 源文件：${META.source}\n\n`;
+  const cats = [...new Set(done.map(i => i.cat))];
+  cats.forEach(cat => {
+    md += `## ${cat}\n\n`;
+    done.filter(i => i.cat === cat).forEach(i => {
+      md += `### [${i.id}] ${i.title} (${i.level})\n`;
+      md += `- **现状**：${i.status}\n`;
+      md += `- **问题**：${i.problem}\n`;
+      md += `- **建议**：${i.suggestion}\n\n`;
+    });
+  });
+  const blob = new Blob(["\ufeff" + md], { type: "text/markdown;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${META.title || "原型评审"}-已处理项.md`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+function render() {
+  renderHeader();
+  renderSidebar();
+  renderMain();
+  bindSidebarEvents();
+}
+
+// 启动
+render();
+</script>
+
+</body>
+</html>

@@ -1,0 +1,11 @@
+# Python 字节码缓存
+__pycache__/
+*.pyc
+*.pyo
+
+# IDE
+.idea/
+.vscode/
+
+# 解析器临时输出
+*.parsed.txt
